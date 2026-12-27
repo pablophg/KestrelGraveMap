@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "kestrel_grave_map",
+  "version": "1.0.0",
+  "name": "Kestrel Grave Map",
+  "description": "Adds an Active graves layer to BlueMap. Anyone with map access can see owners and grave coordinates.",
+  "environment": "server",
+  "entrypoints": {"main": ["dev.kestrel.graves.GraveMap"]},
+  "depends": {
+    "java": ">=25",
+    "minecraft": "26.4.1",
+    "fabricloader": ">=0.18.0",
+    "fabric-api": "*",
+    "universal-graves": "*",
+    "bluemap": "*"
+  }
+}

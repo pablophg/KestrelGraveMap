@@ -12,38 +12,59 @@ import java.util.*;
 public final class GraveMap implements ModInitializer {
     private static final String KEY = "kestrel-active-graves";
     private static final System.Logger LOG = System.getLogger("KestrelGraveMap");
-    private record Pin(long id, String owner, int x, int y, int z) {
+    private record Pin(long id, String owner, UUID player, int x, int y, int z, String icon) {
+        Pin withIcon(String image) { return new Pin(id, owner, player, x, y, z, image); }
         POIMarker marker() {
             String label = owner + " · Grave #" + id;
             var pin = new POIMarker(label, new Vector3d(x + 0.5, y + 1.0, z + 0.5));
             pin.setDetail("<strong>" + label + "</strong><br>X " + x + " &nbsp; Y " + y + " &nbsp; Z " + z);
+            if (icon != null) pin.setIcon(icon, Headstone.WIDTH / 2, Headstone.HEIGHT - 1);
             return pin;
         }
     }
 
     private record Layer(Map<Long, Pin> pins, MarkerSet set) {}
     private final Map<String, Layer> layers = new HashMap<>();
+    private BlueMapAPI current;
+    private Portraits portraits;
     private int delay;
     private boolean ready;
     private boolean disabled;
     private Set<String> missing = Set.of();
 
     @Override public void onInitialize() {
-        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
         LOG.log(System.Logger.Level.INFO, "[Kestrel Grave Map] Waiting for BlueMap. Active graves will be visible to all map viewers.");
+        BlueMapAPI.onDisable(this::disable);
+        BlueMapAPI.onEnable(this::enable);
+        ServerTickEvents.END_SERVER_TICK.register(server -> tick());
     }
 
-    private void tick() {
-        if (disabled || --delay > 0) return;
+    // BlueMap may invoke its callbacks off-thread. Never access GravesApi here.
+    private synchronized void enable(BlueMapAPI api) {
+        if (api == null || current == api) return;
+        if (current != null) disable(current);
+        portraits = new Portraits();
+        current = api;
+        disabled = false;
+        delay = 0;
+    }
+
+    private synchronized void disable(BlueMapAPI api) {
+        if (current == null || api != current) return;
+        current = null;
+        portraits.close();
+        portraits = null;
+        layers.clear();
+        missing = Set.of();
+        ready = false;
+    }
+
+    private synchronized void tick() {
+        if (current == null || disabled || --delay > 0) return;
         delay = 40;
         try {
-            var api = BlueMapAPI.getInstance().orElse(null);
-            if (api == null) {
-                layers.clear();
-                ready = false;
-                return;
-            }
-            sync(api);
+            try { sync(current); }
+            finally { portraits.endPass(); }
             if (!ready) {
                 LOG.log(System.Logger.Level.INFO, "[Kestrel Grave Map] Active graves layer ready.");
                 ready = true;
@@ -64,10 +85,11 @@ public final class GraveMap implements ModInitializer {
             if (grave.isRemoved() || grave.isEmpty()) continue;
             var loc = grave.getLocation();
             if (loc == null) continue;
-            String name = grave.getProfile().name();
+            var profile = grave.getProfile();
+            String name = profile == null ? null : profile.name();
             if (name == null || name.isBlank()) name = "Player";
             name = name.replaceAll("[^a-zA-Z0-9_ .-]", "_");
-            var pin = new Pin(grave.getId(), name, loc.x(), loc.y(), loc.z());
+            var pin = new Pin(grave.getId(), name, profile == null ? null : profile.id(), loc.x(), loc.y(), loc.z(), null);
             dimensions.computeIfAbsent(loc.world().toString(), k -> new HashMap<>()).put(pin.id(), pin);
         }
         var perMap = new HashMap<String, Map<Long, Pin>>();
@@ -91,7 +113,9 @@ public final class GraveMap implements ModInitializer {
         for (var map : api.getMaps()) {
             String id = map.getId();
             active.add(id);
-            var pins = perMap.getOrDefault(id, Map.of());
+            var pins = new HashMap<Long, Pin>();
+            perMap.getOrDefault(id, Map.of()).forEach((key, pin) ->
+                pins.put(key, pin.withIcon(portraits.get(map, pin.player()))));
             var prev = layers.get(id);
             var sets = map.getMarkerSets();
             if (prev != null && prev.pins().equals(pins) && prev.set() == sets.get(KEY)) continue;

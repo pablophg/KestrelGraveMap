@@ -1,0 +1,75 @@
+name: Attach verified release JARs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/attach-release-jars.yml']
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'pablophg/KestrelGraveMap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tagged files, attach them and update release links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          repo = "pablophg/KestrelGraveMap"
+          base = f"https://github.com/{repo}"
+          releases = [
+              ("v1.0.0", 499824619, "b58eafadc7d49320aa57b912c36f8ae109bf1b7c",
+               "24a77434880ee880d229742d040a7b3790d2598aa6e4cb91c514ffd21a7783f6"),
+              ("v1.1.0", 504405271, "1de26cb43e100989d5804f6a3983367280c5246a",
+               "7cf3a9d5832ec32b74d61473a6b70849799116229adbbeea48a4ba01b67e4664"),
+          ]
+
+          def api(path, method="GET", data=None):
+              cmd = ["gh", "api", "--hostname", "github.com", "-X", method, f"repos/{repo}/{path}"]
+              if data is not None:
+                  cmd.extend(["--input", "-"])
+              return json.loads(subprocess.check_output(cmd, input=json.dumps(data).encode() if data else None))
+
+          def check(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          with tempfile.TemporaryDirectory() as work:
+              for tag, rid, commit, digest in releases:
+                  name = f"KestrelGraveMap-{tag[1:]}.jar"
+                  check(api(f"git/ref/tags/{tag}")["object"]["sha"] == commit, f"Tag changed: {tag}")
+                  binary = subprocess.check_output([
+                      "gh", "api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
+                      f"repos/{repo}/contents/releases/{name}?ref={commit}"
+                  ])
+                  check(hashlib.sha256(binary).hexdigest() == digest, f"Checksum mismatch: {name}")
+                  path = Path(work) / name
+                  path.write_bytes(binary)
+                  endpoint = f"releases/{rid}"
+                  release = api(endpoint)
+                  check(release["tag_name"] == tag and not release["draft"], f"Unexpected release: {tag}")
+                  if not any(a["name"] == name for a in release["assets"]):
+                      subprocess.run(["gh", "release", "upload", tag, str(path), "--repo", f"github.com/{repo}"], check=True)
+                  release = api(endpoint)
+                  asset = next(a for a in release["assets"] if a["name"] == name)
+                  url = f"{base}/releases/download/{tag}/{name}"
+                  check(asset["state"] == "uploaded" and asset["size"] == len(binary)
+                        and asset["digest"] == "sha256:" + digest and asset["browser_download_url"] == url,
+                        f"Could not verify uploaded asset: {name}")
+                  print(name, "verified, downloads:", asset["download_count"])
+                  old = f"{base}/raw/{commit}/releases/{name}"
+                  body = release["body"]
+                  if old in body:
+                      body = body.replace(old, url)
+                      result = api(endpoint, "PATCH", {"body": body, "make_latest": "true" if api("releases/latest")["id"] == rid else "false"})
+                      check(url in result["body"], f"Check release link for {tag}")
+                  else:
+                      check(url in body, f"Unrecognized release notes for {tag}")
+          PY

@@ -16,6 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
+          import base64
           import hashlib
           import json
           from pathlib import Path
@@ -45,10 +46,7 @@ jobs:
               for tag, rid, commit, digest in releases:
                   name = f"KestrelGraveMap-{tag[1:]}.jar"
                   check(api(f"git/ref/tags/{tag}")["object"]["sha"] == commit, f"Tag changed: {tag}")
-                  binary = subprocess.check_output([
-                      "gh", "api", "--hostname", "github.com", "-H", "Accept: application/vnd.github.raw+json",
-                      f"repos/{repo}/contents/releases/{name}?ref={commit}"
-                  ])
+                  binary = base64.b64decode(api(f"contents/releases/{name}?ref={commit}")["content"])
                   check(hashlib.sha256(binary).hexdigest() == digest, f"Checksum mismatch: {name}")
                   path = Path(work) / name
                   path.write_bytes(binary)

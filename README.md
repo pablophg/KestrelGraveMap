@@ -4,7 +4,7 @@
 
 Find your gear after a death. This server-side Fabric mod adds a toggleable **Active graves** layer to [BlueMap](https://bluemap.bluecolored.de/). Each pin shows the owner, grave number and exact block coordinates from [Universal Graves](https://modrinth.com/mod/universal-graves).
 
-**[Download Kestrel Grave Map 1.1.0](https://github.com/pablophg/KestrelGraveMap/raw/refs/heads/main/releases/KestrelGraveMap-1.1.0.jar)** · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/kestrel-grave-map) · [SHA-256](SHA256SUMS) · [Report a problem](https://github.com/pablophg/KestrelGraveMap/issues)
+**[Download Kestrel Grave Map 1.1.0](https://github.com/pablophg/KestrelGraveMap/releases/download/v1.1.0/KestrelGraveMap-1.1.0.jar)** · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/kestrel-grave-map) · [SHA-256](SHA256SUMS) · [Report a problem](https://github.com/pablophg/KestrelGraveMap/issues)
 
 | Player portrait | Skin unavailable |
 | :---: | :---: |
